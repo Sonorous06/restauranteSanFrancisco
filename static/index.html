@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#9a3412">
+  <title>San Francisco Huaraches · Pedido para llevar</title>
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { scrollbar-width: none; }
+    body { -webkit-tap-highlight-color: transparent; }
+  </style>
+</head>
+<body class="bg-stone-100 text-stone-900 antialiased">
+<div x-data="armador()" x-init="init()" class="mx-auto max-w-lg min-h-screen pb-32">
+
+  <!-- Encabezado -->
+  <header class="bg-orange-800 text-white px-4 pt-5 pb-4">
+    <h1 class="text-xl font-bold leading-tight">San Francisco Huaraches</h1>
+    <p class="text-orange-100 text-sm">Arma tu pedido para llevar y envíalo por WhatsApp</p>
+    <p class="mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium"
+       :class="abierto ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'">
+      <span class="h-1.5 w-1.5 rounded-full" :class="abierto ? 'bg-green-600' : 'bg-amber-600'"></span>
+      <span x-text="abierto ? 'Abierto ahora' : 'Cerrado ahora · tu pedido se atiende al abrir'"></span>
+    </p>
+    <p class="mt-1 text-xs text-orange-200">Lun–Vie 9:00–19:00 · Sáb–Dom 10:00–18:00</p>
+  </header>
+
+  <!-- Categorías -->
+  <nav class="sticky top-0 z-20 bg-stone-100/95 backdrop-blur border-b border-stone-200">
+    <div class="flex gap-2 overflow-x-auto no-scrollbar px-4 py-3">
+      <template x-for="c in categorias" :key="c.clave">
+        <button @click="catActiva = c.clave; window.scrollTo({top: 0, behavior: 'smooth'})"
+                class="shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition"
+                :class="catActiva === c.clave ? 'bg-orange-700 text-white shadow' : 'bg-white text-stone-700 border border-stone-300'"
+                x-text="c.nombre"></button>
+      </template>
+    </div>
+  </nav>
+
+  <!-- Estado de carga -->
+  <p x-show="cargando" class="p-6 text-center text-stone-500">Cargando menú…</p>
+  <p x-show="errorMenu" x-cloak class="m-4 rounded-lg bg-red-50 p-4 text-sm text-red-800" x-text="errorMenu"></p>
+
+  <!-- Productos -->
+  <main class="px-4 pt-3" x-show="!cargando" x-cloak>
+    <p class="text-sm text-stone-500 mb-3" x-text="cat?.descripcion"></p>
+    <ul class="space-y-2">
+      <template x-for="p in cat?.productos || []" :key="p.clave">
+        <li>
+          <button @click="abrirSheet(p)"
+                  class="w-full flex items-center justify-between rounded-xl bg-white px-4 py-3.5 text-left shadow-sm border border-stone-200 active:bg-orange-50">
+            <span>
+              <span class="block font-semibold" x-text="p.nombre"></span>
+              <span class="text-xs text-stone-500" x-show="enCarrito(p.clave)" x-text="enCarrito(p.clave) + ' en tu pedido'"></span>
+            </span>
+            <span class="flex items-center gap-3">
+              <span class="font-semibold text-orange-800" x-text="mxn(p.precio)"></span>
+              <span class="grid h-8 w-8 place-items-center rounded-full bg-orange-700 text-white text-xl leading-none">+</span>
+            </span>
+          </button>
+        </li>
+      </template>
+    </ul>
+  </main>
+
+  <!-- Barra inferior del carrito -->
+  <div x-show="carrito.length && !sheet.open && !verCarrito" x-cloak
+       class="fixed inset-x-0 bottom-0 z-30 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <button @click="verCarrito = true"
+            class="mx-auto flex w-full max-w-lg items-center justify-between rounded-2xl bg-green-700 px-5 py-4 text-white shadow-xl active:bg-green-800">
+      <span class="font-semibold">Ver pedido (<span x-text="numPiezas"></span>)</span>
+      <span class="text-lg font-bold" x-text="mxn(total)"></span>
+    </button>
+  </div>
+
+  <!-- Fondo de hojas -->
+  <div x-show="sheet.open || verCarrito" x-cloak x-transition.opacity
+       @click="sheet.open = false; verCarrito = false" class="fixed inset-0 z-40 bg-black/50"></div>
+
+  <!-- Hoja: configurar platillo -->
+  <section x-show="sheet.open" x-cloak
+           x-transition:enter="transition duration-200" x-transition:enter-start="translate-y-full" x-transition:enter-end="translate-y-0"
+           class="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl bg-white">
+    <template x-if="sheet.producto">
+      <div class="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <h2 class="text-lg font-bold" x-text="tituloProducto(sheet.producto)"></h2>
+            <p class="text-sm text-stone-500" x-text="mxn(sheet.producto.precio)"></p>
+          </div>
+          <button @click="sheet.open = false" class="text-2xl leading-none text-stone-400 px-2" aria-label="Cerrar">×</button>
+        </div>
+
+        <template x-for="g in gruposDe(sheet.cat)" :key="g.grupo">
+          <fieldset class="mt-5">
+            <legend class="mb-2 text-sm font-semibold text-stone-700" x-text="g.titulo"></legend>
+            <div class="flex flex-wrap gap-2">
+              <template x-for="m in g.mods" :key="m.clave">
+                <button type="button" @click="toggleMod(m)"
+                        class="rounded-full border px-3.5 py-2 text-sm transition"
+                        :class="sheet.mods.includes(m.clave) ? 'border-orange-700 bg-orange-700 text-white' : 'border-stone-300 bg-white text-stone-700'">
+                  <span x-text="m.nombre"></span>
+                  <span x-show="precioMod(m, sheet.cat)" x-text="' +' + mxn(precioMod(m, sheet.cat))"></span>
+                </button>
+              </template>
+            </div>
+          </fieldset>
+        </template>
+
+        <p x-show="sheet.cat.tipo === 'platillo'" class="mt-4 text-xs text-stone-500">
+          Si no marcas nada, va <b>con todo</b>.
+        </p>
+
+        <div class="mt-6 flex items-center gap-3">
+          <div class="flex items-center rounded-full border border-stone-300">
+            <button @click="sheet.cantidad = Math.max(1, sheet.cantidad - 1)" class="h-11 w-11 text-xl" aria-label="Menos">−</button>
+            <span class="w-8 text-center font-semibold" x-text="sheet.cantidad"></span>
+            <button @click="sheet.cantidad = Math.min(50, sheet.cantidad + 1)" class="h-11 w-11 text-xl" aria-label="Más">+</button>
+          </div>
+          <button @click="agregar()"
+                  class="flex-1 rounded-full bg-orange-700 py-3 font-semibold text-white active:bg-orange-800">
+            Agregar · <span x-text="mxn(unitario(sheet.producto, sheet.cat, sheet.mods) * sheet.cantidad)"></span>
+          </button>
+        </div>
+      </div>
+    </template>
+  </section>
+
+  <!-- Hoja: carrito y envío -->
+  <section x-show="verCarrito" x-cloak
+           x-transition:enter="transition duration-200" x-transition:enter-start="translate-y-full" x-transition:enter-end="translate-y-0"
+           class="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl bg-white">
+    <div class="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-bold">Tu pedido para llevar</h2>
+        <button @click="verCarrito = false" class="text-2xl leading-none text-stone-400 px-2" aria-label="Cerrar">×</button>
+      </div>
+
+      <p x-show="!carrito.length" class="py-6 text-center text-stone-500">Aún no agregas nada.</p>
+
+      <ul class="mt-3 divide-y divide-stone-200">
+        <template x-for="(l, i) in carrito" :key="l.uid">
+          <li class="py-3">
+            <div class="flex justify-between gap-3">
+              <div class="min-w-0">
+                <p class="font-semibold" x-text="tituloProducto(prod(l.producto))"></p>
+                <p class="text-xs text-stone-500" x-text="detalle(l)"></p>
+              </div>
+              <p class="shrink-0 font-semibold" x-text="mxn(subtotal(l))"></p>
+            </div>
+            <div class="mt-2 flex items-center gap-3">
+              <div class="flex items-center rounded-full border border-stone-300 text-sm">
+                <button @click="cambiarCant(i, -1)" class="h-8 w-8" aria-label="Menos">−</button>
+                <span class="w-6 text-center" x-text="l.cantidad"></span>
+                <button @click="cambiarCant(i, 1)" class="h-8 w-8" aria-label="Más">+</button>
+              </div>
+              <button @click="carrito.splice(i, 1); guardar()" class="text-sm text-red-700">Quitar</button>
+            </div>
+          </li>
+        </template>
+      </ul>
+
+      <!-- Opciones del pedido completo -->
+      <div class="mt-4 space-y-3 rounded-2xl bg-stone-50 p-4">
+        <div class="flex items-center justify-between">
+          <span>
+            <span class="block font-medium">Orden de limón</span>
+            <span class="text-xs text-stone-500" x-text="'+' + mxn(precioLimon) + ' c/u'"></span>
+          </span>
+          <div class="flex items-center rounded-full border border-stone-300 bg-white text-sm">
+            <button @click="limones = Math.max(0, limones - 1); guardar()" class="h-9 w-9" aria-label="Menos limón">−</button>
+            <span class="w-6 text-center" x-text="limones"></span>
+            <button @click="limones = Math.min(20, limones + 1); guardar()" class="h-9 w-9" aria-label="Más limón">+</button>
+          </div>
+        </div>
+        <label class="flex items-center justify-between gap-3">
+          <span>
+            <span class="block font-medium">Todo por separado</span>
+            <span class="text-xs text-stone-500">Cada cosa empacada aparte</span>
+          </span>
+          <input type="checkbox" x-model="todoSeparado" @change="guardar()" class="h-6 w-6 accent-orange-700">
+        </label>
+      </div>
+
+      <!-- Datos del cliente -->
+      <form @submit.prevent="enviar()" class="mt-4 space-y-3">
+        <div>
+          <label for="nombre" class="text-sm font-medium">Nombre</label>
+          <input id="nombre" x-model="nombre" @input="guardar()" required maxlength="60" autocomplete="name"
+                 class="mt-1 w-full rounded-xl border border-stone-300 px-3 py-3 text-base focus:border-orange-700 focus:outline-none">
+        </div>
+        <div>
+          <label for="tel" class="text-sm font-medium">WhatsApp / teléfono (10 dígitos)</label>
+          <input id="tel" x-model="telefono" @input="guardar()" required inputmode="tel" autocomplete="tel"
+                 placeholder="55 1234 5678"
+                 class="mt-1 w-full rounded-xl border border-stone-300 px-3 py-3 text-base focus:border-orange-700 focus:outline-none">
+        </div>
+        <div>
+          <label for="nota" class="text-sm font-medium">Nota (opcional)</label>
+          <input id="nota" x-model="nota" maxlength="200" placeholder="Ej. paso en 20 min"
+                 class="mt-1 w-full rounded-xl border border-stone-300 px-3 py-3 text-base focus:border-orange-700 focus:outline-none">
+        </div>
+
+        <p x-show="error" x-cloak class="rounded-lg bg-red-50 p-3 text-sm text-red-800" x-text="error"></p>
+
+        <div class="flex items-center justify-between pt-1 text-lg">
+          <span class="font-semibold">Total</span>
+          <span class="font-bold" x-text="mxn(total)"></span>
+        </div>
+        <button type="submit" :disabled="enviando || !carrito.length"
+                class="w-full rounded-2xl bg-green-700 py-4 text-base font-bold text-white disabled:opacity-50 active:bg-green-800">
+          <span x-text="enviando ? 'Guardando…' : 'Enviar pedido por WhatsApp'"></span>
+        </button>
+        <p class="text-center text-xs text-stone-500">Se abrirá WhatsApp con tu pedido listo; sólo presiona enviar.</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- Confirmación -->
+  <div x-show="confirmado" x-cloak class="fixed inset-0 z-[60] grid place-items-center bg-stone-100 p-6">
+    <div class="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-xl">
+      <p class="text-4xl">✅</p>
+      <h2 class="mt-2 text-xl font-bold">Pedido #<span x-text="confirmado?.id"></span> listo</h2>
+      <p class="mt-1 text-stone-600">Total <b x-text="mxn(confirmado?.total || 0)"></b></p>
+      <p class="mt-3 text-sm text-stone-600">Si WhatsApp no se abrió, toca el botón y envía el mensaje.</p>
+      <a :href="confirmado?.wa_url" class="mt-4 block rounded-2xl bg-green-700 py-3.5 font-bold text-white">Abrir WhatsApp</a>
+      <button @click="confirmado = null" class="mt-3 text-sm text-stone-500 underline">Hacer otro pedido</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const TITULOS_GRUPO = {
+  preparacion: 'Preparación', salsa: 'Salsa', coccion: 'Cocción', extra: 'Extras', cerveza: 'Prepárala',
+};
+const CLAVE_STORAGE = 'sfh-pedido-v1';
+
+function armador() {
+  return {
+    cargando: true, errorMenu: '', categorias: [], modificadores: [], precioLimon: 15,
+    catActiva: null, abierto: true,
+    sheet: { open: false, producto: null, cat: null, cantidad: 1, mods: [] },
+    carrito: [], limones: 0, todoSeparado: false, nombre: '', telefono: '', nota: '',
+    verCarrito: false, enviando: false, error: '', confirmado: null,
+
+    async init() {
+      this.abierto = estaAbierto();
+      setInterval(() => { this.abierto = estaAbierto(); }, 60000);
+      try {
+        const r = await fetch('/api/menu');
+        if (!r.ok) throw new Error();
+        const d = await r.json();
+        this.categorias = d.categorias;
+        this.modificadores = d.modificadores;
+        this.precioLimon = d.precio_limon;
+        this.catActiva = this.categorias[0]?.clave;
+        this.restaurar();
+      } catch {
+        this.errorMenu = 'No pudimos cargar el menú. Revisa tu conexión e intenta de nuevo.';
+      }
+      this.cargando = false;
+    },
+
+    // ---- Catálogo
+    get cat() { return this.categorias.find(c => c.clave === this.catActiva); },
+    catDe(producto) { return this.categorias.find(c => c.clave === producto.categoria); },
+    prod(clave) {
+      for (const c of this.categorias) { const p = c.productos.find(p => p.clave === clave); if (p) return p; }
+      return null;
+    },
+    mod(clave) { return this.modificadores.find(m => m.clave === clave); },
+    tituloProducto(p) {
+      const c = this.catDe(p);
+      return c.tipo === 'platillo' ? `${c.singular} ${p.nombre}` : p.nombre;
+    },
+    gruposDe(cat) {
+      const out = [];
+      for (const m of this.modificadores.filter(m => m.aplica === cat.tipo)) {
+        let g = out.find(g => g.grupo === m.grupo);
+        if (!g) out.push(g = { grupo: m.grupo, titulo: TITULOS_GRUPO[m.grupo] || m.grupo, mods: [] });
+        g.mods.push(m);
+      }
+      return out;
+    },
+
+    // ---- Precios (vista previa; el servidor recalcula)
+    precioMod(m, cat) { return m.precio ?? cat.precio_adicional; },
+    unitario(p, cat, mods) { return p.precio + mods.reduce((s, k) => s + this.precioMod(this.mod(k), cat), 0); },
+    subtotal(l) { const p = this.prod(l.producto); return this.unitario(p, this.catDe(p), l.modificadores) * l.cantidad; },
+    get total() { return this.carrito.reduce((s, l) => s + this.subtotal(l), 0) + this.limones * this.precioLimon; },
+    get numPiezas() { return this.carrito.reduce((s, l) => s + l.cantidad, 0); },
+    enCarrito(clave) { return this.carrito.filter(l => l.producto === clave).reduce((s, l) => s + l.cantidad, 0); },
+    detalle(l) {
+      const p = this.prod(l.producto), c = this.catDe(p);
+      const partes = [];
+      if (c.tipo === 'platillo' && !l.modificadores.includes('sin_ceb')) partes.push('Con todo');
+      for (const k of l.modificadores) {
+        const m = this.mod(k), pr = this.precioMod(m, c);
+        partes.push(pr ? `${m.nombre} (+${this.mxn(pr)})` : m.nombre);
+      }
+      return partes.join(' · ');
+    },
+    mxn(n) { return '$' + Number(n).toLocaleString('es-MX'); },
+
+    // ---- Hoja de configuración
+    abrirSheet(p) {
+      this.sheet = { open: true, producto: p, cat: this.catDe(p), cantidad: 1, mods: [] };
+    },
+    toggleMod(m) {
+      const sel = this.sheet.mods;
+      if (sel.includes(m.clave)) { this.sheet.mods = sel.filter(k => k !== m.clave); return; }
+      const sinGrupo = m.seleccion === 'radio' ? sel.filter(k => this.mod(k).grupo !== m.grupo) : sel;
+      this.sheet.mods = [...sinGrupo, m.clave];
+    },
+    agregar() {
+      const orden = this.modificadores.map(m => m.clave);
+      const mods = [...this.sheet.mods].sort((a, b) => orden.indexOf(a) - orden.indexOf(b));
+      const igual = this.carrito.find(l => l.producto === this.sheet.producto.clave && l.modificadores.join() === mods.join());
+      if (igual) igual.cantidad = Math.min(50, igual.cantidad + this.sheet.cantidad);
+      else this.carrito.push({ uid: Date.now() + Math.random(), producto: this.sheet.producto.clave, cantidad: this.sheet.cantidad, modificadores: mods });
+      this.sheet.open = false;
+      this.guardar();
+    },
+    cambiarCant(i, d) {
+      const l = this.carrito[i];
+      l.cantidad = Math.min(50, l.cantidad + d);
+      if (l.cantidad < 1) this.carrito.splice(i, 1);
+      this.guardar();
+    },
+
+    // ---- Envío
+    async enviar() {
+      this.error = '';
+      const tel = this.telefono.replace(/\D/g, '');
+      if (!(tel.length === 10 || (tel.length === 12 && tel.startsWith('52')))) {
+        this.error = 'Escribe tu teléfono a 10 dígitos.'; return;
+      }
+      this.enviando = true;
+      try {
+        const r = await fetch('/api/pedidos', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nombre: this.nombre, telefono: this.telefono, nota: this.nota || null,
+            limones: this.limones, todo_por_separado: this.todoSeparado,
+            items: this.carrito.map(l => ({ producto: l.producto, cantidad: l.cantidad, modificadores: l.modificadores })),
+          }),
+        });
+        const d = await r.json();
+        if (!r.ok) {
+          this.error = typeof d.detail === 'string' ? d.detail : (d.detail?.[0]?.msg || 'Revisa los datos del pedido.');
+          return;
+        }
+        this.confirmado = d;
+        this.carrito = []; this.limones = 0; this.todoSeparado = false; this.nota = '';
+        this.verCarrito = false;
+        this.guardar();
+        window.location.href = d.wa_url;
+      } catch {
+        this.error = 'Sin conexión. Intenta de nuevo.';
+      } finally {
+        this.enviando = false;
+      }
+    },
+
+    // ---- Persistencia local (conveniencia; nunca crítica)
+    guardar() {
+      try {
+        localStorage.setItem(CLAVE_STORAGE, JSON.stringify({
+          carrito: this.carrito, limones: this.limones, todoSeparado: this.todoSeparado,
+          nombre: this.nombre, telefono: this.telefono,
+        }));
+      } catch {}
+    },
+    restaurar() {
+      try {
+        const d = JSON.parse(localStorage.getItem(CLAVE_STORAGE) || 'null');
+        if (!d) return;
+        this.carrito = (d.carrito || []).filter(l => this.prod(l.producto) && l.modificadores.every(k => this.mod(k)));
+        this.limones = d.limones || 0; this.todoSeparado = !!d.todoSeparado;
+        this.nombre = d.nombre || ''; this.telefono = d.telefono || '';
+      } catch {}
+    },
+  };
+}
+
+// Horario CDMX: Lun–Vie 9–19, Sáb–Dom 10–18
+function estaAbierto() {
+  const partes = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Mexico_City', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
+  }).formatToParts(new Date()).map(p => [p.type, p.value]));
+  const min = Number(partes.hour) * 60 + Number(partes.minute);
+  const finde = partes.weekday === 'Sat' || partes.weekday === 'Sun';
+  return finde ? min >= 600 && min < 1080 : min >= 540 && min < 1140;
+}
+</script>
+</body>
+</html>
