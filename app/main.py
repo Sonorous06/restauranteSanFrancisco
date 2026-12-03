@@ -3,19 +3,16 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from . import db
+from . import db, horario
 from .comanda import PedidoInvalido, calcular, formatear_mensaje, wa_url
 
-TZ = ZoneInfo("America/Mexico_City")
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(title="San Francisco Huaraches — Pedidos Para Llevar")
@@ -78,12 +75,15 @@ def menu():
         "categorias": cats,
         "modificadores": mods,
         "precio_limon": int(config.get("precio_limon", 15)),
+        "horario": horario.para_cliente(),
     }
 
 
 @app.post("/api/pedidos", status_code=201)
 def crear_pedido(pedido: PedidoIn):
-    ahora = datetime.now(TZ)
+    ahora = horario.ahora()
+    if not horario.acepta_pedidos(ahora):
+        raise HTTPException(status_code=409, detail=horario.aviso_cerrado(ahora))
     with db.connect() as conn:
         try:
             calc = calcular(conn, [i.model_dump() for i in pedido.items],

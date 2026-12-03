@@ -1,5 +1,6 @@
 import os
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -9,15 +10,23 @@ os.environ["SF_DB_PATH"] = str(Path(tempfile.mkdtemp()) / "test.db")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import db  # noqa: E402
+from app import db, horario  # noqa: E402
 from app.main import app  # noqa: E402
 import seed  # noqa: E402
 
+# 2026-12-02 es miércoles; 2026-12-05 sábado.
+MIERCOLES_MEDIODIA = datetime(2026, 12, 2, 13, 0, tzinfo=horario.TZ)
+
+
+def fijar_hora(monkeypatch, dt):
+    monkeypatch.setattr(horario, "ahora", lambda: dt)
+
 
 @pytest.fixture(autouse=True)
-def base():
+def base(monkeypatch):
     with db.connect() as conn:
         seed.seed(conn)
+    fijar_hora(monkeypatch, MIERCOLES_MEDIODIA)  # abierto por defecto, sin depender del reloj
     return TestClient(app)
 
 
@@ -77,3 +86,39 @@ def test_rechaza_invalidos(base, items, err):
 def test_telefono_invalido(base):
     r = pedir(base, telefono="123", items=[{"producto": "h-bistec", "cantidad": 1}])
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize("dt,acepta", [
+    (datetime(2026, 12, 2, 8, 59), False),   # miércoles antes de abrir
+    (datetime(2026, 12, 2, 9, 0), True),
+    (datetime(2026, 12, 2, 18, 44), True),
+    (datetime(2026, 12, 2, 18, 45), False),  # corte 15 min antes de las 19:00
+    (datetime(2026, 12, 5, 9, 30), False),   # sábado abre 10:00
+    (datetime(2026, 12, 5, 17, 44), True),
+    (datetime(2026, 12, 5, 17, 45), False),  # corte 15 min antes de las 18:00
+])
+def test_ventana_de_pedidos(dt, acepta):
+    assert horario.acepta_pedidos(dt.replace(tzinfo=horario.TZ)) is acepta
+
+
+def test_rechaza_fuera_de_horario(base, monkeypatch):
+    def contar():
+        with db.connect() as conn:
+            return conn.execute("SELECT COUNT(*) FROM pedidos").fetchone()[0]
+
+    antes = contar()
+    fijar_hora(monkeypatch, datetime(2026, 12, 4, 18, 50, tzinfo=horario.TZ))  # viernes
+    r = pedir(base, items=[{"producto": "h-bistec", "cantidad": 1}])
+    assert r.status_code == 409
+    assert "mañana sábado a las 10:00" in r.json()["detail"]
+    assert contar() == antes
+
+
+def test_aviso_antes_de_abrir():
+    dt = datetime(2026, 12, 6, 7, 0, tzinfo=horario.TZ)  # domingo temprano
+    assert "hoy a las 10:00" in horario.aviso_cerrado(dt)
+
+
+def test_menu_expone_horario(base):
+    assert base.get("/api/menu").json()["horario"] == {
+        "entre_semana": [540, 1125], "fin_de_semana": [600, 1065]}

@@ -5,14 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#9a3412">
   <title>San Francisco Huaraches · Pedido para llevar</title>
-  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <!-- CSS compilado localmente: npm run build:css (ver frontend/tailwind.input.css) -->
+  <link rel="stylesheet" href="/static/tailwind.css">
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
-  <style>
-    [x-cloak] { display: none !important; }
-    .no-scrollbar::-webkit-scrollbar { display: none; }
-    .no-scrollbar { scrollbar-width: none; }
-    body { -webkit-tap-highlight-color: transparent; }
-  </style>
 </head>
 <body class="bg-stone-100 text-stone-900 antialiased">
 <div x-data="armador()" x-init="init()" class="mx-auto max-w-lg min-h-screen pb-32">
@@ -21,12 +16,12 @@
   <header class="bg-orange-800 text-white px-4 pt-5 pb-4">
     <h1 class="text-xl font-bold leading-tight">San Francisco Huaraches</h1>
     <p class="text-orange-100 text-sm">Arma tu pedido para llevar y envíalo por WhatsApp</p>
-    <p class="mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium"
-       :class="abierto ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'">
-      <span class="h-1.5 w-1.5 rounded-full" :class="abierto ? 'bg-green-600' : 'bg-amber-600'"></span>
-      <span x-text="abierto ? 'Abierto ahora' : 'Cerrado ahora · tu pedido se atiende al abrir'"></span>
+    <p x-show="horario" x-cloak class="mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium"
+       :class="estado.abierto ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'">
+      <span class="h-1.5 w-1.5 rounded-full" :class="estado.abierto ? 'bg-green-600' : 'bg-amber-600'"></span>
+      <span x-text="estado.etiqueta"></span>
     </p>
-    <p class="mt-1 text-xs text-orange-200">Lun–Vie 9:00–19:00 · Sáb–Dom 10:00–18:00</p>
+    <p class="mt-1 text-xs text-orange-200">Lun–Vie 9:00–19:00 · Sáb–Dom 10:00–18:00 · pedidos hasta 15 min antes del cierre</p>
   </header>
 
   <!-- Categorías -->
@@ -207,15 +202,22 @@
 
         <p x-show="error" x-cloak class="rounded-lg bg-red-50 p-3 text-sm text-red-800" x-text="error"></p>
 
+        <div x-show="!estado.abierto" x-cloak role="status"
+             class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p class="font-semibold">Pedidos cerrados por ahora</p>
+          <p x-text="estado.aviso"></p>
+          <p class="mt-1 text-amber-800">Tu carrito se queda guardado para cuando abramos.</p>
+        </div>
+
         <div class="flex items-center justify-between pt-1 text-lg">
           <span class="font-semibold">Total</span>
           <span class="font-bold" x-text="mxn(total)"></span>
         </div>
-        <button type="submit" :disabled="enviando || !carrito.length"
-                class="w-full rounded-2xl bg-green-700 py-4 text-base font-bold text-white disabled:opacity-50 active:bg-green-800">
-          <span x-text="enviando ? 'Guardando…' : 'Enviar pedido por WhatsApp'"></span>
+        <button type="submit" :disabled="enviando || !carrito.length || !estado.abierto"
+                class="w-full rounded-2xl bg-green-700 py-4 text-base font-bold text-white disabled:bg-stone-400 active:bg-green-800">
+          <span x-text="!estado.abierto ? 'Fuera de horario de pedidos' : (enviando ? 'Guardando…' : 'Enviar pedido por WhatsApp')"></span>
         </button>
-        <p class="text-center text-xs text-stone-500">Se abrirá WhatsApp con tu pedido listo; sólo presiona enviar.</p>
+        <p x-show="estado.abierto" class="text-center text-xs text-stone-500">Se abrirá WhatsApp con tu pedido listo; sólo presiona enviar.</p>
       </form>
     </div>
   </section>
@@ -242,14 +244,12 @@ const CLAVE_STORAGE = 'sfh-pedido-v1';
 function armador() {
   return {
     cargando: true, errorMenu: '', categorias: [], modificadores: [], precioLimon: 15,
-    catActiva: null, abierto: true,
+    catActiva: null, horario: null, estado: { abierto: true, etiqueta: '', aviso: '' },
     sheet: { open: false, producto: null, cat: null, cantidad: 1, mods: [] },
     carrito: [], limones: 0, todoSeparado: false, nombre: '', telefono: '', nota: '',
     verCarrito: false, enviando: false, error: '', confirmado: null,
 
     async init() {
-      this.abierto = estaAbierto();
-      setInterval(() => { this.abierto = estaAbierto(); }, 60000);
       try {
         const r = await fetch('/api/menu');
         if (!r.ok) throw new Error();
@@ -257,6 +257,9 @@ function armador() {
         this.categorias = d.categorias;
         this.modificadores = d.modificadores;
         this.precioLimon = d.precio_limon;
+        this.horario = d.horario;
+        this.estado = estadoHorario(this.horario);
+        setInterval(() => { this.estado = estadoHorario(this.horario); }, 30000);
         this.catActiva = this.categorias[0]?.clave;
         this.restaurar();
       } catch {
@@ -335,6 +338,8 @@ function armador() {
     // ---- Envío
     async enviar() {
       this.error = '';
+      this.estado = estadoHorario(this.horario);
+      if (!this.estado.abierto) return;
       const tel = this.telefono.replace(/\D/g, '');
       if (!(tel.length === 10 || (tel.length === 12 && tel.startsWith('52')))) {
         this.error = 'Escribe tu teléfono a 10 dígitos.'; return;
@@ -387,14 +392,31 @@ function armador() {
   };
 }
 
-// Horario CDMX: Lun–Vie 9–19, Sáb–Dom 10–18
-function estaAbierto() {
+// Horario de pedidos en hora CDMX. Las ventanas [apertura, corte] vienen del servidor
+// (app/horario.py) en minutos desde medianoche; el servidor vuelve a validar al enviar.
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const IDX_DIA = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+const hhmm = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+
+function estadoHorario(h) {
   const partes = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/Mexico_City', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
   }).formatToParts(new Date()).map(p => [p.type, p.value]));
+  const dia = IDX_DIA[partes.weekday];
   const min = Number(partes.hour) * 60 + Number(partes.minute);
-  const finde = partes.weekday === 'Sat' || partes.weekday === 'Sun';
-  return finde ? min >= 600 && min < 1080 : min >= 540 && min < 1140;
+  const ventana = d => (d === 0 || d === 6) ? h.fin_de_semana : h.entre_semana;
+  const [abre, corte] = ventana(dia);
+
+  if (min >= abre && min < corte) {
+    return { abierto: true, etiqueta: `Recibimos pedidos hasta las ${hhmm(corte)}`, aviso: '' };
+  }
+  const manana = (dia + 1) % 7;
+  const vuelve = min < abre ? `hoy a las ${hhmm(abre)}` : `mañana ${DIAS[manana]} a las ${hhmm(ventana(manana)[0])}`;
+  return {
+    abierto: false,
+    etiqueta: `Pedidos cerrados · volvemos ${vuelve}`,
+    aviso: `Volvemos a recibir pedidos ${vuelve}. Horario de pedidos: Lun–Vie ${hhmm(h.entre_semana[0])}–${hhmm(h.entre_semana[1])}, Sáb–Dom ${hhmm(h.fin_de_semana[0])}–${hhmm(h.fin_de_semana[1])}.`,
+  };
 }
 </script>
 </body>

@@ -1,0 +1,12 @@
+{
+  "name": "san-francisco-huaraches",
+  "private": true,
+  "description": "Sólo herramientas de build del CSS. El servidor (FastAPI) no necesita Node.",
+  "scripts": {
+    "build:css": "tailwindcss -i ./frontend/tailwind.input.css -o ./static/tailwind.css --minify",
+    "watch:css": "tailwindcss -i ./frontend/tailwind.input.css -o ./static/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}
